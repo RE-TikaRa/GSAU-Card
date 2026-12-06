@@ -45,7 +45,7 @@ test('公开 API 缓存成功响应并保留错误状态', async (t) => {
   assert.equal(success.headers.get('Cache-Control'), 'public, max-age=0, s-maxage=300')
 })
 
-test('图片与下载请求沿用原有转发规则', async (t) => {
+test('转发项目发布页、下载列表、安装包和引导图', async (t) => {
   const targets = []
   t.mock.method(globalThis, 'fetch', async (target, options) => {
     targets.push(target)
@@ -54,15 +54,34 @@ test('图片与下载请求沿用原有转发规则', async (t) => {
     assert.equal(options.headers.Authorization, undefined)
     return new Response('content', { headers: { 'Content-Type': 'application/octet-stream' } })
   })
-  const image = await worker.fetch(new Request('https://gh.re-tikara.fun/raw/RE-TikaRa/ImgHosting/main/guide.jpg'))
-  const download = await worker.fetch(new Request('https://gh.re-tikara.fun/RE-TikaRa/GSAU-Card/releases/download/v2.2/GSAU-Card-v2.2.apk'))
-
+  const imagePath = '/RE-TikaRa/ImgHosting/main/' + encodeURIComponent('2026年7月5日 GSAU-Card教程 (1).jpg')
+  const releasePaths = [
+    '/RE-TikaRa/GSAULife/releases/tag/v2.2.0',
+    '/RE-TikaRa/GSAULife/releases/expanded_assets/v2.2.0',
+    '/RE-TikaRa/GSAU-Card/releases/download/v2.2/GSAU-Card-v2.2.apk',
+  ]
+  for (const path of ['/raw' + imagePath, ...releasePaths]) {
+    const response = await worker.fetch(new Request('https://gh.re-tikara.fun' + path))
+    assert.equal(await response.text(), 'content')
+  }
   assert.deepEqual(targets, [
-    'https://raw.githubusercontent.com/RE-TikaRa/ImgHosting/main/guide.jpg',
-    'https://github.com/RE-TikaRa/GSAU-Card/releases/download/v2.2/GSAU-Card-v2.2.apk',
+    'https://raw.githubusercontent.com' + imagePath,
+    ...releasePaths.map((path) => 'https://github.com' + path),
   ])
-  assert.equal(await image.text(), 'content')
-  assert.equal(await download.text(), 'content')
+})
+
+test('拒绝其他 GitHub 页面和 Raw 文件', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response())
+  for (const path of [
+    '/wp-admin/index.php',
+    '/RE-TikaRa/GSAULife',
+    '/octocat/Hello-World/releases/tag/v1',
+    '/raw/RE-TikaRa/ImgHosting/main/other.jpg',
+  ]) {
+    const response = await worker.fetch(new Request('https://gh.re-tikara.fun' + path))
+    assert.equal(response.status, 404, path)
+  }
+  assert.equal(fetch.mock.callCount(), 0)
 })
 
 test('保留共享更新接口与 API 路径限制', async (t) => {

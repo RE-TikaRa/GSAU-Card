@@ -2,8 +2,8 @@
  * Cloudflare Worker:GitHub 反向代理,给 App 检查更新与下载提速。
  * 绑定自定义域名 gh.re-tikara.fun:
  *   /api/*  转发 GSAU-Card 与 GSAULife 的公开 Releases 接口
- *   /raw/*  转发到 raw.githubusercontent.com(引导页截图)
- *   其余     转发到 github.com(下载链接,自动跟随 302 到对象存储)
+ *   /raw/*  转发甘农卡的引导页截图
+ *   /RE-TikaRa/{GSAU-Card,GSAULife}/releases/...  转发发布页和下载
  * App 端 UpdateChecker 的 PROXY 常量与此域名保持一致。
  */
 const RELEASE_API_PATHS = new Set([
@@ -11,11 +11,15 @@ const RELEASE_API_PATHS = new Set([
   '/api/repos/RE-TikaRa/GSAU-Card/releases/latest',
 ])
 
+const RELEASE_PATH = /^\/RE-TikaRa\/(?:GSAULife|GSAU-Card)\/releases\/(?:(?:tag|expanded_assets)\/[\w.+-]+|download\/[\w.+-]+\/[\w.+-]+)$/
+const GUIDE_IMAGE_PATHS = new Set([1, 2, 3].map((index) =>
+  `/raw/RE-TikaRa/ImgHosting/main/${encodeURIComponent(`2026年7月5日 GSAU-Card教程 (${index}).jpg`)}`,
+))
+
 export default {
   async fetch(request, env, context) {
     const url = new URL(request.url)
     const isApi = url.pathname.startsWith('/api/')
-    const isRaw = url.pathname.startsWith('/raw/')
     if (isApi && (request.method !== 'GET' || !RELEASE_API_PATHS.has(url.pathname))) {
       return new Response('Not Found', { status: 404 })
     }
@@ -25,10 +29,12 @@ export default {
     let target
     if (isApi) {
       target = 'https://api.github.com' + url.pathname.slice(4)
-    } else if (isRaw) {
+    } else if (GUIDE_IMAGE_PATHS.has(url.pathname)) {
       target = 'https://raw.githubusercontent.com' + url.pathname.slice(4) + url.search
-    } else {
+    } else if (RELEASE_PATH.test(url.pathname)) {
       target = 'https://github.com' + url.pathname + url.search
+    } else {
+      return new Response('Not Found', { status: 404 })
     }
     const headers = {
       'User-Agent': 'GSAULife-Updater',
