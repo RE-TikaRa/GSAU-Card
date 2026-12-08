@@ -5,7 +5,7 @@ import androidx.core.content.edit
 
 object UserConsent {
 
-    const val CURRENT_VERSION = 20261012
+    const val CURRENT_VERSION = 20261209
 
     private const val PREFS = "user_consent"
     private const val KEY_VERSION = "accepted_version"

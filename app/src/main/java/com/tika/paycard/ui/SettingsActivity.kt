@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import com.tika.paycard.R
 import com.tika.paycard.data.AccountBackup
 import com.tika.paycard.data.AccountStore
+import com.tika.paycard.data.ConfigQr
 import com.tika.paycard.databinding.ActivitySettingsBinding
 import com.tika.paycard.widget.PayWidgetProvider
 import com.tika.paycard.work.KeepAlive
@@ -46,6 +47,14 @@ class SettingsActivity : AppCompatActivity() {
             if (uri != null) importConfig(uri)
         }
 
+    private val scanConfigQr =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                result.data?.getStringExtra(ConfigQrScanActivity.EXTRA_CONFIG_QR)
+                    ?.let(::importConfigQr)
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ColorManager.applyOverlay(this)
@@ -72,8 +81,24 @@ class SettingsActivity : AppCompatActivity() {
 
         setupColorSwatches()
 
-        binding.btnExport.setOnClickListener { exportDocument.launch("GSAU-Card-config.json") }
+        binding.btnExport.setOnClickListener {
+            confirmExport(R.string.config_export_file_warning, R.string.config_export_button) {
+                exportDocument.launch("GSAU-Card-config.json")
+            }
+        }
+        binding.btnExportQr.setOnClickListener {
+            if (AccountStore.get(this).list().isEmpty()) {
+                AppDialog.notice(binding.root, getString(R.string.config_qr_no_accounts))
+            } else {
+                confirmExport(R.string.config_export_qr_warning, R.string.config_export_qr_button) {
+                    startActivity(Intent(this, ConfigQrActivity::class.java))
+                }
+            }
+        }
         binding.btnImport.setOnClickListener { importDocument.launch(arrayOf("application/json", "text/plain")) }
+        binding.btnScanQr.setOnClickListener {
+            scanConfigQr.launch(Intent(this, ConfigQrScanActivity::class.java))
+        }
 
         when (KeepAlive.getMode(this)) {
             KeepAlive.Mode.LITE -> binding.radioLite.isChecked = true
@@ -139,6 +164,16 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun confirmExport(message: Int, positiveText: Int, onPositive: () -> Unit) {
+        AppDialog.confirm(
+            context = this,
+            title = getString(R.string.config_export_warning_title),
+            message = getString(message),
+            positiveText = getString(positiveText),
+            onPositive = onPositive
+        )
+    }
+
     private fun importConfig(uri: Uri) {
         lifecycleScope.launch {
             try {
@@ -147,33 +182,52 @@ class SettingsActivity : AppCompatActivity() {
                         ?: throw IOException(getString(R.string.config_file_unavailable))
                     input.use { AccountBackup.read(it) }
                 }
-                if (config.accounts.isEmpty()) {
-                    AppDialog.notice(binding.root, getString(R.string.config_empty))
-                    return@launch
+                confirmImport(config)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = e.message ?: getString(R.string.config_import_invalid)
+                AppDialog.notice(binding.root, getString(R.string.config_import_failed, message))
+            }
+        }
+    }
+
+    private fun importConfigQr(value: String) {
+        val config = try {
+            ConfigQr.decode(value)
+        } catch (e: ConfigQr.ExpiredException) {
+            AppDialog.notice(binding.root, getString(R.string.config_qr_expired))
+            return
+        } catch (e: Exception) {
+            AppDialog.notice(binding.root, getString(R.string.config_qr_invalid))
+            return
+        }
+        confirmImport(config)
+    }
+
+    private fun confirmImport(config: AccountBackup.Config) {
+        if (config.accounts.isEmpty()) {
+            AppDialog.notice(binding.root, getString(R.string.config_empty))
+            return
+        }
+        AppDialog.confirm(
+            context = this,
+            title = getString(R.string.config_import_title),
+            message = getString(R.string.config_import_message, config.accounts.size),
+            positiveText = getString(R.string.config_import_button),
+            onPositive = { mergeConfig(config) }
+        )
+    }
+
+    private fun mergeConfig(config: AccountBackup.Config) {
+        lifecycleScope.launch {
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    AccountStore.get(this@SettingsActivity).importConfig(config)
                 }
-                AppDialog.confirm(
-                    context = this@SettingsActivity,
-                    title = getString(R.string.config_import_title),
-                    message = getString(R.string.config_import_message, config.accounts.size),
-                    positiveText = getString(R.string.config_import_button),
-                    onPositive = {
-                        lifecycleScope.launch {
-                            try {
-                                val added = withContext(Dispatchers.IO) {
-                                    AccountStore.get(this@SettingsActivity).importConfig(config)
-                                }
-                                KeepAlive.apply(this@SettingsActivity)
-                                PayWidgetProvider.refreshAll(this@SettingsActivity)
-                                AppDialog.notice(binding.root, getString(R.string.config_imported, added))
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                val message = e.message ?: getString(R.string.config_import_invalid)
-                                AppDialog.notice(binding.root, getString(R.string.config_import_failed, message))
-                            }
-                        }
-                    }
-                )
+                KeepAlive.apply(this@SettingsActivity)
+                PayWidgetProvider.refreshAll(this@SettingsActivity)
+                AppDialog.notice(binding.root, getString(R.string.config_imported, added))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
