@@ -61,7 +61,8 @@ object KeepAlive {
         RefreshService.stop(context)
     }
 
-    fun leaveForeground(context: Context) {
+    fun leaveForeground(context: Context, isChangingConfigurations: Boolean) {
+        if (isChangingConfigurations) return
         apply(context)
     }
 

@@ -85,7 +85,7 @@ class PayActivity : AppCompatActivity() {
         expiryJob?.cancel()
         shareJob?.cancel()
         qrJob?.cancel()
-        KeepAlive.leaveForeground(this)
+        KeepAlive.leaveForeground(this, isChangingConfigurations)
         super.onPause()
     }
 

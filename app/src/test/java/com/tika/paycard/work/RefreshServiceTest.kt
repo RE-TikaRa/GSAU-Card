@@ -48,6 +48,23 @@ class RefreshServiceTest {
     }
 
     @Test
+    fun `配置变更期间离开页面不启动前台服务`() {
+        var started = false
+        val rotating = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun startForegroundService(service: Intent): ComponentName {
+                started = true
+                return ComponentName(packageName, service.component!!.className)
+            }
+        }
+        RuntimeEnvironment.getApplication().getSharedPreferences("keepalive", 0)
+            .edit().putString("mode", KeepAlive.Mode.STEADY.name).commit()
+
+        KeepAlive.leaveForeground(rotating, true)
+
+        assertFalse(started)
+    }
+
+    @Test
     fun `没有卡片时不启动前台服务`() {
         AccountStore.get(RuntimeEnvironment.getApplication()).save(emptyList())
         val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {

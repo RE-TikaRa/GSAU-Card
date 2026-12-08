@@ -22,16 +22,27 @@ import org.robolectric.annotation.Config
 class ShortScreenLayoutTest {
 
     @Test
-    fun `横屏大字号主界面可以滚动到卡片列表`() {
+    fun `横屏主界面左侧显示二维码右侧滚动卡片列表`() {
         val root = inflate(R.layout.activity_main)
         val list = root.findViewById<RecyclerView>(R.id.accountList)
         list.layoutManager = LinearLayoutManager(root.context)
-        list.adapter = AccountAdapter({}, {}).apply { submit(listOf(Account("first", "9")), 0) }
+        list.adapter = AccountAdapter({}, {}).apply {
+            submit((1..6).map { Account("card$it", "9") }, 0)
+        }
 
         measure(root)
 
+        val qr = root.findViewById<View>(R.id.cardQrBlock)
+        val accountPanel = root.findViewById<View>(R.id.accountPanel)
+        val qrLocation = IntArray(2)
+        val listLocation = IntArray(2)
+        qr.getLocationOnScreen(qrLocation)
+        accountPanel.getLocationOnScreen(listLocation)
+
+        assertEquals(qr.measuredWidth, qr.measuredHeight)
+        assertTrue(qrLocation[0] + qr.measuredWidth / 2 < listLocation[0] + accountPanel.measuredWidth / 2)
         assertTrue(list.measuredHeight > 0)
-        assertTrue(root.findViewById<NestedScrollView>(R.id.mainContent).canScrollVertically(1))
+        assertTrue(list.canScrollVertically(1))
     }
 
     @Test
